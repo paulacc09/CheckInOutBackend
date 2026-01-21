@@ -35,3 +35,19 @@ vence el ${item.fecha_vencimiento}`,
     });
   }
 }
+
+router.get(
+  "/mensual",
+  authMiddleware,
+  roleMiddleware(["ADMIN", "INSPECTOR"]),
+  async (req, res) => {
+
+    const { obra, mes, formato = "json" } = req.query;
+    const data = await reporteMensualObra(obra, mes);
+
+    if (formato === "csv") return generarCSVAsistencia(data, res);
+    if (formato === "pdf") return generarPDFAsistencia(data, res);
+
+    res.json(data);
+  }
+);
