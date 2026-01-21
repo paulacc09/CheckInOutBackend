@@ -7,38 +7,52 @@ const router = express.Router();
 
 // 🔐 LOGIN
 router.post("/login", async (req, res) => {
-  const { email, password } = req.body;
+  try {
+    const { email, password } = req.body;
 
-  const [users] = await pool.query(
-    "SELECT * FROM usuarios WHERE email = ? AND activo = 1",
-    [email]
-  );
+    // 1️⃣ Buscar usuario activo
+    const [rows] = await pool.query(
+      "SELECT * FROM usuarios WHERE email = ? AND activo = 1",
+      [email]
+    );
 
-  if (users.length === 0) {
-    return res.status(401).json({ error: "Usuario no existe" });
-  }
-
-  const user = users[0];
-  const valido = await bcrypt.compare(password, user.password_hash);
-
-  if (!valido) {
-    return res.status(401).json({ error: "Contraseña incorrecta" });
-  }
-
-  const token = jwt.sign(
-    { id: user.usuario_id, rol: user.rol },
-    process.env.JWT_SECRET,
-    { expiresIn: "8h" }
-  );
-
-  res.json({
-    token,
-    usuario: {
-      id: user.usuario_id,
-      email: user.email,
-      rol: user.rol
+    if (rows.length === 0) {
+      return res.status(401).json({ error: "Credenciales inválidas" });
     }
-  });
+
+    const user = rows[0];
+
+    // 2️⃣ Validar contraseña
+    const passwordValido = await bcrypt.compare(password, user.password_hash);
+
+    if (!passwordValido) {
+      return res.status(401).json({ error: "Credenciales inválidas" });
+    }
+
+    // 3️⃣ Generar token
+    const token = jwt.sign(
+      {
+        id: user.usuario_id,
+        rol: user.rol
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "8h" }
+    );
+
+    // 4️⃣ Respuesta
+    res.json({
+      token,
+      usuario: {
+        id: user.usuario_id,
+        email: user.email,
+        rol: user.rol
+      }
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Error en el servidor" });
+  }
 });
 
 export default router;

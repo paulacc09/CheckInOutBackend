@@ -1,5 +1,7 @@
 import { pool } from "../database.js";
 
+
+
 export async function origenMarcajeMiddleware(req, res, next) {
   try {
     const ip = req.ip.replace("::ffff:", "");
@@ -26,7 +28,9 @@ export async function origenMarcajeMiddleware(req, res, next) {
 
     // 2️⃣ Guardar info del origen
     req.dispositivo = rows[0];
-    req.origenMarcaje = rows[0].tipo;
+    req.origenMarcaje =
+        rows[0].tipo === "BIOMETRICO" ? "BIOMETRICO" : "MOVIL";
+
 
     next();
 

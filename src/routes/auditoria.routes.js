@@ -1,22 +1,26 @@
 import express from "express";
 import { pool } from "../database.js";
-import { authMiddleware } from "../middlewares/auth.middleware.js";
-import { adminMiddleware } from "../middlewares/roles.middleware.js";
+import { authMiddleware } from "../middlewares/auth.js";
+import { roleMiddleware } from "../middlewares/roles.js";
 
 const router = express.Router();
 
 router.get(
   "/",
   authMiddleware,
-  adminMiddleware,
+  roleMiddleware(["ADMIN"]),
   async (req, res) => {
-    const [rows] = await pool.query(`
-      SELECT a.accion, a.fecha_hora, u.email
+
+    const [rows] = await pool.query(
+      `
+      SELECT a.fecha, a.accion, a.ip, a.dispositivo,
+             u.email, a.rol
       FROM auditoria a
-      JOIN usuarios u ON u.usuario_id = a.usuario_id
-      ORDER BY a.fecha_hora DESC
-      LIMIT 200
-    `);
+      LEFT JOIN usuarios u ON u.usuario_id = a.usuario_id
+      ORDER BY a.fecha DESC
+      LIMIT 300
+      `
+    );
 
     res.json(rows);
   }

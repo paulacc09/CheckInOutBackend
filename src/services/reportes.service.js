@@ -1,53 +1,97 @@
 import { pool } from "../database.js";
-import { crearNotificacion } from "./notificaciones.service.js";
 
-export async function revisarVencimientos() {
-  console.log("⏰ Revisando vencimientos de certificaciones...");
+function calcularHoras(entrada, salida) {
+  let inicio = new Date(`1970-01-01T${entrada}`);
+  let fin = new Date(`1970-01-01T${salida}`);
 
-  const [rows] = await pool.query(`
-    SELECT c.certificacion_id, c.tipo, c.fecha_vencimiento,
-           t.trabajador_id, t.nombres, t.apellidos
-    FROM certificaciones_trabajador c
-    JOIN trabajadores t ON t.trabajador_id = c.trabajador_id
-    WHERE c.fecha_vencimiento <= DATE_ADD(CURDATE(), INTERVAL 15 DAY)
-      AND c.activo = 1
-  `);
-
-  if (rows.length === 0) return;
-
-  const [usuarios] = await pool.query(`
-    SELECT usuario_id
-    FROM usuarios
-    WHERE rol IN ('ADMIN','ENCARGADO')
-      AND activo = 1
-  `);
-
-  const usuariosIds = usuarios.map(u => u.usuario_id);
-
-  for (const item of rows) {
-    await crearNotificacion({
-      tipo: "VENCIMIENTO_CERTIFICACION",
-      titulo: "Certificación por vencer",
-      mensaje: `La certificación ${item.tipo} de ${item.nombres} ${item.apellidos}
-vence el ${item.fecha_vencimiento}`,
-      referencia_id: item.certificacion_id,
-      usuarios: usuariosIds
-    });
+  if (fin < inicio) {
+    fin.setDate(fin.getDate() + 1); // cruce de día
   }
+
+  return (fin - inicio) / (1000 * 60 * 60);
 }
 
-router.get(
-  "/mensual",
-  authMiddleware,
-  roleMiddleware(["ADMIN", "INSPECTOR"]),
-  async (req, res) => {
+export async function reporteTrabajadorRango(trabajador_id, desde, hasta) {
 
-    const { obra, mes, formato = "json" } = req.query;
-    const data = await reporteMensualObra(obra, mes);
+  const [rows] = await pool.query(
+    `
+    SELECT fecha, tipo, hora
+    FROM marcajes
+    WHERE trabajador_id = ?
+      AND fecha BETWEEN ? AND ?
+      AND estado = 'VALIDO'
+    ORDER BY fecha, hora
+    `,
+    [trabajador_id, desde, hasta]
+  );
 
-    if (formato === "csv") return generarCSVAsistencia(data, res);
-    if (formato === "pdf") return generarPDFAsistencia(data, res);
+  const dias = {};
 
-    res.json(data);
+  for (const r of rows) {
+    const dia = r.fecha.toISOString().split("T")[0];
+    dias[dia] ??= {};
+    dias[dia][r.tipo] = r.hora;
   }
-);
+
+  const resultado = [];
+
+  for (const [fecha, d] of Object.entries(dias)) {
+    if (d.ENTRADA && d.SALIDA) {
+      resultado.push({
+        fecha,
+        estado: "OK",
+        horas: Number(calcularHoras(d.ENTRADA, d.SALIDA).toFixed(2))
+      });
+    } else {
+      resultado.push({
+        fecha,
+        estado: "INCOMPLETO",
+        horas: 0
+      });
+    }
+  }
+
+  return resultado;
+}
+
+export async function reporteObraRango(obra, desde, hasta) {
+
+  const [rows] = await pool.query(
+    `
+    SELECT t.trabajador_id, t.nombres, t.apellidos,
+           m.fecha, m.tipo, m.hora
+    FROM trabajadores t
+    JOIN marcajes m ON m.trabajador_id = t.trabajador_id
+    WHERE t.obra = ?
+      AND m.fecha BETWEEN ? AND ?
+      AND m.estado = 'VALIDO'
+    ORDER BY t.trabajador_id, m.fecha, m.hora
+    `,
+    [obra, desde, hasta]
+  );
+
+  const data = {};
+
+  for (const r of rows) {
+    data[r.trabajador_id] ??= {
+      trabajador: `${r.nombres} ${r.apellidos}`,
+      dias: {}
+    };
+
+    const dia = r.fecha.toISOString().split("T")[0];
+    data[r.trabajador_id].dias[dia] ??= {};
+    data[r.trabajador_id].dias[dia][r.tipo] = r.hora;
+  }
+
+  // cálculo
+  for (const t of Object.values(data)) {
+    for (const d of Object.values(t.dias)) {
+      d.horas = d.ENTRADA && d.SALIDA
+        ? calcularHoras(d.ENTRADA, d.SALIDA)
+        : 0;
+    }
+  }
+
+  return data;
+}
+
